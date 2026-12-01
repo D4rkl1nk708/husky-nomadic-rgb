@@ -1,0 +1,73 @@
+# Husky Nomadic RGB
+
+Controla a iluminação do teclado **Husky Nomadic** (Dareu TK51G / EK75 · `260D:0101`) no Windows.
+
+![janela do app](docs/preview.png)
+
+## Como abrir
+
+1. Conecte o teclado **no cabo USB** — sem cabo ele não aceita configuração.
+2. Dê dois cliques em **`nomadic-rgb.exe`**.
+3. Se o Windows mostrar "O Windows protegeu o seu PC": **Mais informações → Executar assim mesmo**
+   (o exe não tem assinatura digital, só isso).
+
+Não instala nada, não fica em segundo plano. A cor fica **gravada no teclado**: pode fechar o app que
+ela continua.
+
+## Como mudar as configurações
+
+1. **Zona** — na coluna da esquerda, clique em *Matriz de teclas* ou *Barra lateral*.
+2. **Efeito** — clique num dos quadros (`Onda`, `Estático`, `Arco-íris`…). Essa lista vem do próprio
+   teclado e muda de uma zona para a outra.
+3. **Cor** — clique no quadradinho colorido e escolha. `+ cor` adiciona até 5 cores; clique numa bolinha
+   para remover. Se aparecer **RGB**, o efeito usa o arco-íris do firmware.
+4. **Brilho** — arraste a barra (0 a 255).
+5. **Velocidade** — `lenta` / `normal` / `rápida` (só vale em efeito animado).
+6. **Desligar** — apaga a zona.
+
+Cada clique já grava no teclado; a mensagem no fim do painel diz *gravado no teclado*.
+
+### Perfis
+
+- Escreva um nome e clique em **Salvar** para guardar o visual atual.
+- **▸** aplica o perfil, **×** exclui, e o seletor no topo escolhe qual é o ativo.
+- **Reaplicar perfil ao conectar** devolve esse visual quando o teclado é plugado de novo.
+
+### Modo automático
+
+Monte uma regra embaixo: nome, dias da semana, hora de início e fim, e o perfil. O app troca sozinho
+dentro desse horário (ex.: *Trabalho* das 08:00 às 18:00, *Gamer* no resto).
+
+### Linha de comando (opcional)
+
+```bash
+nomadic-rgb info
+nomadic-rgb set 1 onda --speed 3 --brightness 200
+nomadic-rgb set 1 estatico --color ff0000
+nomadic-rgb bright 4 90
+nomadic-rgb off 4
+nomadic-rgb save Trabalho
+nomadic-rgb apply Gamer
+```
+
+Efeitos aceitam id (`5`) ou nome (`onda`, `arco-iris`, `estatico`).
+
+## Onde ficam as configurações
+
+`%APPDATA%\nomadic-rgb\` (`profiles.json` e `settings.json`).
+
+## Limites
+
+- Na **barra lateral**, o efeito *Estático* ignora a cor escolhida: a firmware desenha um padrão fixo de
+  16 cores. Para escolher a cor dessa zona, use *Respiração*.
+- **Cor por tecla** não existe no protocolo público do teclado — o controle é por zona.
+- **Direção** é gravada, mas nesta firmware não muda o sentido da Onda.
+
+## Compilar
+
+```bash
+cargo build --release     # target/release/nomadic-rgb.exe
+cargo test
+```
+
+Protocolo HID documentado por [open-ek75](https://github.com/mateusands/open-ek75). Licença MIT.
