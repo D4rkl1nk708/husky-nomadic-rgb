@@ -47,6 +47,8 @@ pub struct Snapshot {
     pub data_dir: String,
     pub message: Option<Message>,
     pub error: Option<String>,
+    /// Link accepts writes but never answers reads (2.4 GHz / bluetooth on this model).
+    pub blind: bool,
 }
 
 impl Snapshot {
@@ -144,12 +146,20 @@ impl Worker {
         if self.keyboard.is_some() {
             return;
         }
+        #[cfg(debug_assertions)]
+        if std::env::var("NOMADIC_DEMO").is_ok() {
+            self.demo_state();
+            return;
+        }
         let Some(keyboard) = Keyboard::open() else {
             self.snapshot.error = Some("teclado não encontrado (conecte pelo cabo USB)".into());
             return;
         };
         self.snapshot.error = None;
         self.zones = keyboard.zones();
+        if self.zones.is_empty() && !keyboard.is_wireless() {
+            // cabo conectado mas a leitura falhou: nada a fazer
+        }
         self.states.clear();
         for zone in &self.zones {
             if let Some(state) = keyboard.read_zone(zone.id) {
@@ -158,9 +168,51 @@ impl Worker {
         }
         let wireless = keyboard.is_wireless();
         self.keyboard = Some(keyboard);
-        if wireless {
-            self.snapshot.error =
-                Some("conectado pelo receptor 2.4 GHz — configuração só funciona no cabo".into());
+
+        if self.zones.is_empty() {
+            // O link aceita escrita mas não responde leitura: seguimos com as zonas
+            // conhecidas deste modelo e gravamos sem confirmação.
+            self.zones = vec![
+                ZoneInfo {
+                    id: 1,
+                    kind: 4,
+                    fps: 33,
+                    rows: 6,
+                    cols: 15,
+                    effects_raw: (0..=18).collect(),
+                    effects: vec![
+                        1, 2, 5, 11, 4, 9, 6, 3, 10, 20, 21, 22, 26, 24, 25, 27, 28, 29,
+                    ],
+                    source: "sem confirmação",
+                },
+                ZoneInfo {
+                    id: 4,
+                    kind: 4,
+                    fps: 33,
+                    rows: 1,
+                    cols: 16,
+                    effects_raw: vec![0, 2, 1],
+                    effects: vec![0, 2, 1],
+                    source: "sem confirmação",
+                },
+            ];
+            self.snapshot.blind = true;
+            // sem leitura, a referencia passa a ser o perfil ativo
+            if let Some(profile) = self.store.find(&self.store.settings.active_profile) {
+                for (key, state) in &profile.zones {
+                    if let Ok(zone) = key.parse::<u8>() {
+                        if self.zones.iter().any(|z| z.id == zone) {
+                            self.states.insert(zone, state.clone());
+                        }
+                    }
+                }
+            }
+            self.snapshot.error = Some(if wireless {
+                "conectado pelo receptor 2.4 GHz — o teclado não confirma leitura por aqui;                  as alterações são enviadas sem confirmação"
+                    .into()
+            } else {
+                "link sem leitura — as alterações são enviadas sem confirmação".into()
+            });
             return;
         }
         if self.store.settings.apply_on_connect {
@@ -175,12 +227,65 @@ impl Worker {
         self.connect();
     }
 
+    /// Estado sintético para desenvolver a interface sem o teclado (só em debug).
+    #[cfg(debug_assertions)]
+    fn demo_state(&mut self) {
+        use crate::protocol::{ZoneInfo, ZoneState};
+        self.zones = vec![
+            ZoneInfo {
+                id: 1,
+                kind: 4,
+                fps: 33,
+                rows: 6,
+                cols: 15,
+                effects_raw: (0..=18).collect(),
+                effects: vec![
+                    1, 2, 5, 11, 4, 9, 6, 3, 10, 20, 21, 22, 26, 24, 25, 27, 28, 29,
+                ],
+                source: "demo",
+            },
+            ZoneInfo {
+                id: 4,
+                kind: 4,
+                fps: 33,
+                rows: 1,
+                cols: 16,
+                effects_raw: vec![0, 2, 1],
+                effects: vec![0, 2, 1],
+                source: "demo",
+            },
+        ];
+        self.states.insert(
+            1,
+            ZoneState {
+                effect: 5,
+                flag: 0,
+                speed: 2,
+                brightness: 150,
+                colors: vec![crate::protocol::Rgb::new(255, 0, 0)],
+            },
+        );
+        self.states.insert(
+            4,
+            ZoneState {
+                effect: 2,
+                flag: 0,
+                speed: 2,
+                brightness: 70,
+                colors: vec![crate::protocol::Rgb::new(255, 255, 255)],
+            },
+        );
+    }
+
     fn maintain(&mut self) {
         self.connect();
         let Some(keyboard) = self.keyboard.as_ref() else {
             return;
         };
         // cheap liveness probe: if the cable is gone the read fails
+        if self.snapshot.blind {
+            return;
+        }
         let alive = self
             .zones
             .first()
@@ -240,7 +345,14 @@ impl Worker {
             if !self.zones.iter().any(|z| z.id == zone) {
                 continue;
             }
-            ok &= keyboard.write_zone(zone, state);
+            if self.snapshot.blind {
+                ok &= keyboard.write_zone_blind(zone, state);
+            } else {
+                ok &= keyboard.write_zone(zone, state);
+            }
+            if self.snapshot.blind {
+                continue;
+            }
             if let Some(read_back) = keyboard.read_zone(zone) {
                 if read_back.effect != state.effect {
                     mismatches.push(format!(
@@ -269,11 +381,25 @@ impl Worker {
         match cmd {
             Cmd::Shutdown => {}
             Cmd::WriteZone { zone, state } => {
+                let blind = self.snapshot.blind;
                 let Some(keyboard) = self.keyboard.as_ref() else {
                     self.message("teclado desconectado".into(), false);
                     return;
                 };
                 let requested = state.normalized();
+                if blind {
+                    let sent = keyboard.write_zone_blind(zone, &requested);
+                    self.states.insert(zone, requested);
+                    self.message(
+                        if sent {
+                            "enviado pelo wireless — o teclado não confirma por este link".into()
+                        } else {
+                            "o receptor recusou o pacote".into()
+                        },
+                        sent,
+                    );
+                    return;
+                }
                 let ok = keyboard.write_zone(zone, &requested);
                 if let Some(read_back) = keyboard.read_zone(zone) {
                     let mut note = String::new();

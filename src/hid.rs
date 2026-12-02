@@ -134,6 +134,11 @@ fn wide(s: &str) -> Vec<u16> {
 pub struct Keyboard {
     handle: *mut c_void,
     pub pid: u16,
+    /// Feature report id used by this link: 0 over USB cable, 7 over the 2.4 GHz
+    /// receiver / Bluetooth (the vendor driver switches on the same condition).
+    pub report_id: u8,
+    /// `HDR_STATUS` byte: 0 on a wired link, 1 when talking through a receiver.
+    pub target: u8,
 }
 
 impl Keyboard {
@@ -267,22 +272,69 @@ impl Keyboard {
             return None;
         }
 
+        let (report_id, target) = match Self::handshake(handle) {
+            Some(pair) => pair,
+            None => {
+                // interface de 65 bytes que nao responde ao protocolo (ex.: dongle
+                // em modo somente leitura): segue com o padrao do cabo
+                (
+                    if attributes.product_id == PID_DONGLE {
+                        7
+                    } else {
+                        0
+                    },
+                    0,
+                )
+            }
+        };
+
         Some(Self {
             handle,
             pid: attributes.product_id,
+            report_id,
+            target,
         })
     }
 
-    /// True when opened over the 2.4 GHz receiver: it replays stored state but
-    /// ignores configuration writes.
+    /// True when opened over the 2.4 GHz receiver.
     pub fn is_wireless(&self) -> bool {
         self.pid == PID_DONGLE
+    }
+
+    /// Probes the link to find which feature report id / TargetId pair answers a
+    /// harmless `GET effect`. The cable answers (0, 0); the vendor driver uses
+    /// report id 7 whenever it detects a wireless link, so both are tried.
+    fn handshake(handle: *mut c_void) -> Option<(u8, u8)> {
+        for (report_id, target) in [(0u8, 0u8), (7, 1), (7, 0), (0, 1)] {
+            let mut send = [0u8; 65];
+            send[0] = report_id;
+            send[1] = target;
+            send[2] = 1;
+            send[3] = protocol::CLASS_LIGHTING;
+            send[4] = protocol::LED_CMD_EFFECT | protocol::GET;
+            send[5] = protocol::PROFILE_DEFAULT;
+            send[7] = 1;
+            if unsafe { HidD_SetFeature(handle, send.as_mut_ptr() as *mut c_void, 65) } == 0 {
+                continue;
+            }
+            for _ in 0..8 {
+                let mut recv = [0u8; 65];
+                let ok = unsafe { HidD_GetFeature(handle, recv.as_mut_ptr() as *mut c_void, 65) };
+                if ok != 0 && (recv[1] & 0x0F) == 2 {
+                    return Some((report_id, target));
+                }
+                sleep(Duration::from_millis(8));
+            }
+        }
+        None
     }
 
     /// Sends one feature report and polls for the "ready" reply.
     fn command(&self, packet: &[u8; 64]) -> Option<[u8; 64]> {
         let mut send = [0u8; 65];
+        send[0] = self.report_id;
         send[1..].copy_from_slice(packet);
+        send[1] = self.target;
         if unsafe { HidD_SetFeature(self.handle, send.as_mut_ptr() as *mut c_void, 65) } == 0 {
             return None;
         }
@@ -371,6 +423,26 @@ impl Keyboard {
             }
         }
         out
+    }
+
+    /// Sends effect + brightness without waiting for an acknowledgement.
+    ///
+    /// The 2.4 GHz receiver accepts the feature reports (`HidD_SetFeature` returns
+    /// success) but never answers a read, so there is nothing to wait for. Returns
+    /// whether the transport accepted both reports — not whether the firmware
+    /// applied them.
+    pub fn write_zone_blind(&self, zone: u8, state: &ZoneState) -> bool {
+        let normalized = state.normalized();
+        self.send_packet(&protocol::set_effect(zone, &normalized))
+            && self.send_packet(&protocol::set_brightness(zone, normalized.brightness))
+    }
+
+    fn send_packet(&self, packet: &[u8; 64]) -> bool {
+        let mut send = [0u8; 65];
+        send[0] = self.report_id;
+        send[1..].copy_from_slice(packet);
+        send[1] = self.target;
+        (unsafe { HidD_SetFeature(self.handle, send.as_mut_ptr() as *mut c_void, 65) }) != 0
     }
 
     /// Writes effect + brightness and reports whether the firmware acknowledged both.

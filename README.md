@@ -56,6 +56,23 @@ Efeitos aceitam id (`5`) ou nome (`onda`, `arco-iris`, `estatico`).
 
 `%APPDATA%\nomadic-rgb\` (`profiles.json` e `settings.json`).
 
+## Cabo, receptor 2.4 GHz e Bluetooth
+
+| Conexão | O que o app consegue |
+|---|---|
+| **Cabo USB** | leitura e gravação completas; o app relê o teclado depois de cada mudança |
+| **Receptor 2.4 GHz** | o receptor aceita os pacotes e **não responde leitura**, então o app grava sem confirmação (aparece um aviso amarelo na janela) |
+| **Bluetooth** | mesmo caminho do receptor (report id 7); se a firmware responder leitura, funciona completo — se não, cai no modo sem confirmação |
+
+Medição feita neste teclado, para não haver promessa vazia: pelo receptor, o app varreu 16 combinações
+(report id 0 e 7 × TargetId 0 e 1 × profile 0 e 1 × zona 1 e 4) — **nenhuma devolveu resposta** aos
+comandos de iluminação, enquanto as classes de dispositivo, teste e info respondem normalmente. Ou seja:
+o link funciona, a *firmware* é que não expõe a configuração de RGB por wireless. O app envia do mesmo
+jeito (o transporte aceita) e avisa que não há confirmação.
+
+Para inspecionar o seu caso: `cargo run --example probe` lista as interfaces HID do teclado, mostra qual
+`report id`/`TargetId` responde e permite varrer comandos (`--sweep`, `--light`, `--write`).
+
 ## Limites
 
 - Na **barra lateral**, o efeito *Estático* ignora a cor escolhida: a firmware desenha um padrão fixo de

@@ -166,12 +166,12 @@ impl eframe::App for App {
 
         top_bar(self, root, accent);
         egui::Panel::left("zones")
-            .exact_size(252.0)
+            .exact_size(236.0)
             .resizable(false)
             .frame(panel_frame())
             .show(root, |ui| self.left_column(ui, accent));
         egui::Panel::right("controls")
-            .exact_size(340.0)
+            .exact_size(324.0)
             .resizable(false)
             .frame(panel_frame())
             .show(root, |ui| self.right_column(ui, accent));
@@ -290,7 +290,12 @@ fn top_bar(app: &mut App, root: &mut egui::Ui, accent: Color32) {
 
             if let Some(error) = &app.snapshot.error {
                 ui.add_space(4.0);
-                ui.label(RichText::new(error).size(11.0).color(ERR));
+                let color = if app.snapshot.blind {
+                    Color32::from_rgb(214, 170, 90)
+                } else {
+                    ERR
+                };
+                ui.label(RichText::new(error).size(11.0).color(color));
             }
         });
 }
@@ -443,6 +448,20 @@ impl App {
     }
 
     fn center(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        if self.snapshot.zones.is_empty() {
+            empty_state(
+                ui,
+                "Nenhuma zona lida",
+                if self.snapshot.connected {
+                    "O teclado respondeu pelo receptor 2.4 GHz, que só repete o que já está gravado.
+                     Conecte o cabo USB para configurar a iluminação."
+                } else {
+                    "Conecte o teclado pelo cabo USB para o app ler e gravar a iluminação."
+                },
+                accent,
+            );
+            return;
+        }
         ui.horizontal(|ui| {
             section_title(ui, "Prévia ao vivo");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -522,6 +541,19 @@ impl App {
 
     fn right_column(&mut self, ui: &mut egui::Ui, accent: Color32) {
         let zone = self.zone().cloned();
+        if zone.is_none() {
+            section_title(ui, "Controles");
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(
+                    "Os efeitos ficam disponíveis quando o teclado é lido pelo cabo USB.",
+                )
+                .size(11.5)
+                .color(MUTED),
+            );
+            let _ = accent;
+            return;
+        }
         ui.horizontal(|ui| {
             let title = zone
                 .as_ref()
@@ -545,17 +577,34 @@ impl App {
         });
         ui.add_space(8.0);
 
+        #[cfg(debug_assertions)]
+        if std::env::var("NOMADIC_UI_DEBUG").is_ok() {
+            eprintln!(
+                "[ui] painel direito: avail={:.1} max_rect={:?}",
+                ui.available_width(),
+                ui.max_rect()
+            );
+        }
+        // mede a largura FORA da area de rolagem: dentro dela o available_width
+        // fica maior que o painel (por causa da barra), e os itens alinhados a
+        // direita vazavam para fora da janela
+        let content_width = (ui.available_width() - 12.0).max(120.0);
         egui::ScrollArea::vertical()
             .id_salt("zone-controls")
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.set_width(content_width);
                 // efeitos disponíveis nesta zona
                 let mut effects: Vec<u8> =
                     zone.as_ref().map(|z| z.effects.clone()).unwrap_or_default();
                 if effects.is_empty() {
                     effects = EFFECT_NAMES.iter().map(|(id, _)| *id).collect();
                 }
-                let columns = 3;
+                let columns = 3usize;
+                let spacing = ui.spacing().item_spacing.x;
+                let total_width = ui.available_width();
+                let cell_w =
+                    ((total_width - spacing * (columns as f32 - 1.0)) / columns as f32).max(64.0);
                 let mut index = 0;
                 while index < effects.len() {
                     ui.horizontal(|ui| {
@@ -573,8 +622,9 @@ impl App {
                                 .fill(if selected { accent } else { PANEL_SOFT })
                                 .stroke(Stroke::new(1.0, if selected { accent } else { LINE }))
                                 .corner_radius(CornerRadius::same(7))
-                                .min_size(Vec2::new(ui.available_width() / 3.0 - 34.0, 27.0));
-                            if ui.add(button).clicked() {
+                                .min_size(Vec2::new(cell_w, 27.0))
+                                .truncate();
+                            if ui.add(button).on_hover_text(effect_name(id)).clicked() {
                                 self.draft.effect = id;
                                 self.touch();
                             }
@@ -710,6 +760,8 @@ impl App {
                         ui.label(RichText::new(label).size(11.0).monospace().color(MUTED));
                     });
                 });
+                let seg_w =
+                    ((ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0).max(56.0);
                 ui.horizontal(|ui| {
                     for (value, label) in [(1u8, "lenta"), (2, "normal"), (3, "rápida")] {
                         let selected = normalize_speed(self.draft.effect, self.draft.speed)
@@ -723,7 +775,7 @@ impl App {
                             }))
                             .fill(if selected { accent } else { PANEL_SOFT })
                             .corner_radius(CornerRadius::same(6))
-                            .min_size(Vec2::new(ui.available_width() / 3.0 - 8.0, 28.0));
+                            .min_size(Vec2::new(seg_w, 28.0));
                         if ui.add(button).clicked() {
                             self.draft.speed = value;
                             self.touch();
@@ -735,6 +787,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("DIREÇÃO").size(10.5).color(MUTED));
                 });
+                let flag_w = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(48.0);
                 ui.horizontal(|ui| {
                     for (value, label) in [(0u8, "→"), (1, "←")] {
                         let selected = self.draft.flag == value;
@@ -746,7 +799,7 @@ impl App {
                             }))
                             .fill(if selected { accent } else { PANEL_SOFT })
                             .corner_radius(CornerRadius::same(6))
-                            .min_size(Vec2::new(ui.available_width() / 2.0 - 8.0, 28.0));
+                            .min_size(Vec2::new(flag_w, 28.0));
                         if ui.add(button).clicked() {
                             self.draft.flag = value;
                             self.touch();
@@ -906,6 +959,37 @@ impl App {
             self.device.send(Cmd::SetSchedule(updated));
         }
     }
+}
+
+/// Cartão central para quando não há nada para mostrar.
+fn empty_state(ui: &mut egui::Ui, title: &str, detail: &str, accent: Color32) {
+    let height = ui.available_height().max(200.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, CornerRadius::same(10), Color32::from_rgb(8, 10, 13));
+    let center = rect.center() - Vec2::new(0.0, 20.0);
+    painter.circle_stroke(center, 26.0, Stroke::new(1.5, LINE));
+    painter.text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        "⌨",
+        egui::FontId::proportional(22.0),
+        accent,
+    );
+    painter.text(
+        center + Vec2::new(0.0, 46.0),
+        egui::Align2::CENTER_CENTER,
+        title,
+        egui::FontId::proportional(14.0),
+        TEXT,
+    );
+    let detail_rect = egui::Rect::from_center_size(
+        center + Vec2::new(0.0, 86.0),
+        Vec2::new((rect.width() - 80.0).max(200.0), 60.0),
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(detail_rect));
+    child.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+    child.label(RichText::new(detail).size(11.5).color(MUTED));
 }
 
 fn striped_bar(ui: &egui::Ui, rect: egui::Rect) {
