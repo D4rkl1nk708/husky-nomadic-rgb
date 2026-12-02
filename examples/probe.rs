@@ -427,16 +427,21 @@ fn probe_deep(iface: &Iface) {
             let mut got = None;
             for _ in 0..5 {
                 let mut recv = [0u8; 65];
-                let ok = unsafe { HidD_GetFeature(iface.handle, recv.as_mut_ptr() as *mut c_void, 65) };
+                let ok =
+                    unsafe { HidD_GetFeature(iface.handle, recv.as_mut_ptr() as *mut c_void, 65) };
                 if ok != 0 && (recv[1] & 0x0F) == 2 {
                     got = Some(recv[1..9].to_vec());
                     break;
                 }
                 let mut inbuf = [0u8; 65];
-                let ok_in = unsafe { HidD_GetInputReport(iface.handle, inbuf.as_mut_ptr() as *mut c_void, 65) };
+                let ok_in = unsafe {
+                    HidD_GetInputReport(iface.handle, inbuf.as_mut_ptr() as *mut c_void, 65)
+                };
                 if ok_in != 0 {
                     got = Some(inbuf[0..8].to_vec());
-                    println!("    (input report!) report={report_id} target={target} -> {got:02X?}");
+                    println!(
+                        "    (input report!) report={report_id} target={target} -> {got:02X?}"
+                    );
                     break;
                 }
                 sleep(Duration::from_millis(10));
