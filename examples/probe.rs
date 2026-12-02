@@ -61,6 +61,7 @@ struct HidpCaps {
 
 #[link(name = "hid")]
 extern "system" {
+    fn HidD_GetInputReport(handle: *mut c_void, buffer: *mut c_void, length: u32) -> i32;
     fn HidD_GetHidGuid(guid: *mut Guid);
     fn HidD_GetAttributes(handle: *mut c_void, attributes: *mut HiddAttributes) -> i32;
     fn HidD_GetPreparsedData(handle: *mut c_void, preparsed: *mut *mut c_void) -> i32;
@@ -405,6 +406,48 @@ fn probe_write(iface: &Iface) {
     }
 }
 
+/// Varre TODOS os report ids (0..=12) x target (0..=3) mandando GET effect,
+/// e tambem le o pipe de entrada depois de uma escrita — pode haver resposta
+/// por interrupt IN em vez de feature report.
+fn probe_deep(iface: &Iface) {
+    println!("  varredura profunda no PID 0x{:04X}:", iface.pid);
+    for report_id in 0u8..=12 {
+        for target in 0u8..=3 {
+            let mut send = [0u8; 65];
+            send[0] = report_id;
+            send[1] = target;
+            send[2] = 1;
+            send[3] = 3;
+            send[4] = 0x82;
+            send[5] = 1;
+            send[7] = 1;
+            if unsafe { HidD_SetFeature(iface.handle, send.as_mut_ptr() as *mut c_void, 65) } == 0 {
+                continue;
+            }
+            let mut got = None;
+            for _ in 0..5 {
+                let mut recv = [0u8; 65];
+                let ok = unsafe { HidD_GetFeature(iface.handle, recv.as_mut_ptr() as *mut c_void, 65) };
+                if ok != 0 && (recv[1] & 0x0F) == 2 {
+                    got = Some(recv[1..9].to_vec());
+                    break;
+                }
+                let mut inbuf = [0u8; 65];
+                let ok_in = unsafe { HidD_GetInputReport(iface.handle, inbuf.as_mut_ptr() as *mut c_void, 65) };
+                if ok_in != 0 {
+                    got = Some(inbuf[0..8].to_vec());
+                    println!("    (input report!) report={report_id} target={target} -> {got:02X?}");
+                    break;
+                }
+                sleep(Duration::from_millis(10));
+            }
+            if let Some(reply) = got {
+                println!("    report={report_id} target={target} -> {reply:02X?}");
+            }
+        }
+    }
+}
+
 fn main() {
     println!("interfaces HID do teclado (VID 260D):\n");
     let ifaces = enumerate();
@@ -433,6 +476,13 @@ fn main() {
 
     if usable.is_empty() {
         println!("\nnenhuma interface com feature report de 65 bytes");
+        return;
+    }
+
+    if std::env::args().any(|a| a == "--deep") {
+        for iface in &usable {
+            probe_deep(iface);
+        }
         return;
     }
 
