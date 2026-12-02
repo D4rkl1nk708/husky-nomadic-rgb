@@ -108,7 +108,7 @@ fn run_cli(args: &[String]) -> ExitCode {
                 "conectado · PID 0x{:04X}{}",
                 keyboard.pid,
                 if keyboard.is_wireless() {
-                    " (receptor 2.4 GHz — configuração só no cabo)"
+                    " (receptor 2.4 GHz — sem leitura; grava sem confirmação)"
                 } else {
                     ""
                 }
