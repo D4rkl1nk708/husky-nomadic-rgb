@@ -73,6 +73,21 @@ jeito (o transporte aceita) e avisa que não há confirmação.
 Para inspecionar o seu caso: `cargo run --example probe` lista as interfaces HID do teclado, mostra qual
 `report id`/`TargetId` responde e permite varrer comandos (`--sweep`, `--light`, `--write`).
 
+## Testes feitos com o teclado na mão
+
+Medições reais neste aparelho, para não haver promessa vazia:
+
+- **Leitura de efeito**: 52 combinações (report id 0–12 × TargetId 0–3, com `0x82`) pelo receptor
+  2.4 GHz — **nenhuma resposta**. As classes de dispositivo/teste/info respondem, então o link
+  funciona; a classe de iluminação é que não responde.
+- **Escrita** (`cargo run --example wireless`): 18 combinações de transporte × report id × target.
+  Só o *feature report* da interface de 65 bytes é aceito pelo Windows (`SetFeature` devolve ok);
+  `SetOutputReport` e `WriteFile` são recusados pela API. Ou seja: existe **um** caminho, o mesmo do cabo.
+- Pelo cabo USB, escrita e releitura funcionam: o app confere o que ficou gravado.
+
+Conclusão: **pelo receptor 2.4 GHz o app envia, mas o teclado não confirma e não aplica** o RGB —
+por isso a janela mostra o aviso amarelo e não trata o envio como sucesso.
+
 ## Limites
 
 - Na **barra lateral**, o efeito *Estático* ignora a cor escolhida: a firmware desenha um padrão fixo de

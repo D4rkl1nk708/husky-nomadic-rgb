@@ -19,6 +19,7 @@ const TEXT: Color32 = Color32::from_rgb(231, 237, 243);
 const MUTED: Color32 = Color32::from_rgb(126, 136, 148);
 const OK: Color32 = Color32::from_rgb(61, 220, 132);
 const ERR: Color32 = Color32::from_rgb(255, 107, 97);
+const WARN: Color32 = Color32::from_rgb(214, 170, 90);
 
 pub struct App {
     device: DeviceHandle,
@@ -165,6 +166,23 @@ impl eframe::App for App {
             .unwrap_or(Color32::from_rgb(255, 59, 48));
 
         top_bar(self, root, accent);
+        if self.snapshot.blind {
+            egui::Panel::top("aviso-wireless")
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(40, 32, 14))
+                        .inner_margin(egui::Margin::symmetric(16, 7)),
+                )
+                .show(root, |ui| {
+                    ui.label(
+                        RichText::new(
+                            "⚠  ligado pelo wireless: este link não aceita configuração de RGB — os comandos não são confirmados. Plugue o cabo USB para aplicar.",
+                        )
+                        .size(11.5)
+                        .color(WARN),
+                    );
+                });
+        }
         // as faixas inferiores entram ANTES dos paineis laterais para ocuparem a
         // largura toda da janela (depois deles, so sobra a coluna central)
         if self.zone().is_some() {
@@ -792,7 +810,13 @@ impl App {
                         ui.label(
                             RichText::new(&message.text)
                                 .size(11.0)
-                                .color(if message.ok { OK } else { ERR }),
+                                .color(if message.warn {
+                                    WARN
+                                } else if message.ok {
+                                    OK
+                                } else {
+                                    ERR
+                                }),
                         );
                     }
                 }

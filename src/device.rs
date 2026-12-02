@@ -30,6 +30,8 @@ pub enum Cmd {
 pub struct Message {
     pub text: String,
     pub ok: bool,
+    /// Sent, but the link gave no confirmation: not a success, not a failure.
+    pub warn: bool,
     pub age: Instant,
 }
 
@@ -208,7 +210,7 @@ impl Worker {
                 }
             }
             self.snapshot.error = Some(if wireless {
-                "conectado pelo receptor 2.4 GHz — o teclado não confirma leitura por aqui;                  as alterações são enviadas sem confirmação"
+                "conectado pelo receptor 2.4 GHz — sem leitura e sem confirmação: o RGB deste modelo só é configurável pelo cabo USB"
                     .into()
             } else {
                 "link sem leitura — as alterações são enviadas sem confirmação".into()
@@ -389,15 +391,15 @@ impl Worker {
                 let requested = state.normalized();
                 if blind {
                     let sent = keyboard.write_zone_blind(zone, &requested);
-                    self.states.insert(zone, requested);
-                    self.message(
-                        if sent {
-                            "enviado pelo wireless — o teclado não confirma por este link".into()
-                        } else {
-                            "o receptor recusou o pacote".into()
-                        },
-                        sent,
-                    );
+                    if sent {
+                        // O transporte aceitou; nada garante que o teclado aplicou.
+                        self.warning(
+                            "pacote enviado — este link não confirma, então o app não sabe se o teclado mudou. Se não mudar, use o cabo USB."
+                                .into(),
+                        );
+                    } else {
+                        self.message("o receptor recusou o pacote".into(), false);
+                    }
                     return;
                 }
                 let ok = keyboard.write_zone(zone, &requested);
@@ -492,11 +494,22 @@ impl Worker {
         self.snapshot.message = Some(Message {
             text: text.clone(),
             ok,
+            warn: false,
             age: Instant::now(),
         });
         if !ok {
             self.snapshot.error = Some(text);
         }
+    }
+
+    /// For "sent, but nothing proved it landed" — never shown as success.
+    fn warning(&mut self, text: String) {
+        self.snapshot.message = Some(Message {
+            text,
+            ok: false,
+            warn: true,
+            age: Instant::now(),
+        });
     }
 }
 

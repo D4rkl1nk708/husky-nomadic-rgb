@@ -1,6 +1,6 @@
 [package]
 name = "nomadic-rgb"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 rust-version = "1.90"
 description = "Controle de iluminação RGB do teclado Husky Nomadic (Dareu TK51G / EK75) no Windows"

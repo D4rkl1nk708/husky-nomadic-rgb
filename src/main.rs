@@ -108,7 +108,7 @@ fn run_cli(args: &[String]) -> ExitCode {
                 "conectado · PID 0x{:04X}{}",
                 keyboard.pid,
                 if keyboard.is_wireless() {
-                    " (receptor 2.4 GHz — sem leitura; grava sem confirmação)"
+                    " (receptor 2.4 GHz — sem leitura e sem confirmação; o RGB só é configurável pelo cabo USB)"
                 } else {
                     ""
                 }
@@ -279,6 +279,21 @@ fn run_cli(args: &[String]) -> ExitCode {
 
 fn write_and_report(keyboard: &Keyboard, zone: u8, state: &ZoneState) -> ExitCode {
     let requested = state.normalized();
+    if keyboard.is_wireless() {
+        // Este link nao devolve leitura: nao ha como confirmar nada, entao o CLI
+        // nao finge sucesso nem falha. Diz o que fez e o que nao sabe.
+        let sent = keyboard.write_zone_blind(zone, &requested);
+        if !sent {
+            eprintln!("o receptor recusou o pacote");
+            return ExitCode::FAILURE;
+        }
+        eprintln!(
+            "pacote enviado para a zona {zone} (\"{}\", brilho {}), mas este link não confirma: o app não sabe se o teclado mudou — pelo cabo USB a escrita é verificada.",
+            effect_name(requested.effect),
+            requested.brightness
+        );
+        return ExitCode::SUCCESS;
+    }
     let ok = keyboard.write_zone(zone, &requested);
     match keyboard.read_zone(zone) {
         Some(read_back) => {
