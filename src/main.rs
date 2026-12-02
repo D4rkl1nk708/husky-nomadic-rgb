@@ -67,8 +67,8 @@ fn run_gui() -> eframe::Result<()> {
     };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([1240.0, 880.0])
-            .with_min_inner_size([1040.0, 700.0])
+            .with_inner_size([1240.0, 950.0])
+            .with_min_inner_size([1040.0, 760.0])
             .with_title("Nomadic RGB")
             .with_icon(icon),
         ..Default::default()

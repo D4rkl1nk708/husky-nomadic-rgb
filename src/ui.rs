@@ -165,6 +165,23 @@ impl eframe::App for App {
             .unwrap_or(Color32::from_rgb(255, 59, 48));
 
         top_bar(self, root, accent);
+        // as faixas inferiores entram ANTES dos paineis laterais para ocuparem a
+        // largura toda da janela (depois deles, so sobra a coluna central)
+        if self.zone().is_some() {
+            egui::Panel::bottom("effects")
+                .resizable(false)
+                .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin {
+                    left: 14,
+                    right: 14,
+                    top: 10,
+                    bottom: 6,
+                }))
+                .show(root, |ui| self.effects_panel(ui, accent));
+        }
+        egui::Panel::bottom("schedule")
+            .resizable(false)
+            .frame(panel_frame())
+            .show(root, |ui| self.schedule_panel(ui, accent));
         egui::Panel::left("zones")
             .exact_size(236.0)
             .resizable(false)
@@ -175,10 +192,6 @@ impl eframe::App for App {
             .resizable(false)
             .frame(panel_frame())
             .show(root, |ui| self.right_column(ui, accent));
-        egui::Panel::bottom("schedule")
-            .resizable(false)
-            .frame(panel_frame())
-            .show(root, |ui| self.schedule_panel(ui, accent));
         egui::CentralPanel::default()
             .frame(panel_frame())
             .show(root, |ui| self.center(ui, accent));
@@ -594,47 +607,6 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_width(content_width);
-                // efeitos disponíveis nesta zona
-                let mut effects: Vec<u8> =
-                    zone.as_ref().map(|z| z.effects.clone()).unwrap_or_default();
-                if effects.is_empty() {
-                    effects = EFFECT_NAMES.iter().map(|(id, _)| *id).collect();
-                }
-                let columns = 3usize;
-                let spacing = ui.spacing().item_spacing.x;
-                let total_width = ui.available_width();
-                let cell_w =
-                    ((total_width - spacing * (columns as f32 - 1.0)) / columns as f32).max(64.0);
-                let mut index = 0;
-                while index < effects.len() {
-                    ui.horizontal(|ui| {
-                        for _ in 0..columns {
-                            if index >= effects.len() {
-                                break;
-                            }
-                            let id = effects[index];
-                            index += 1;
-                            let selected = self.draft.effect == id;
-                            let text = RichText::new(format!("{:02} {}", id, effect_name(id)))
-                                .size(10.5)
-                                .color(if selected { Color32::BLACK } else { TEXT });
-                            let button = egui::Button::new(text)
-                                .fill(if selected { accent } else { PANEL_SOFT })
-                                .stroke(Stroke::new(1.0, if selected { accent } else { LINE }))
-                                .corner_radius(CornerRadius::same(7))
-                                .min_size(Vec2::new(cell_w, 27.0))
-                                .truncate();
-                            if ui.add(button).on_hover_text(effect_name(id)).clicked() {
-                                self.draft.effect = id;
-                                self.touch();
-                            }
-                        }
-                    });
-                }
-
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(6.0);
 
                 let ignores = zone
                     .as_ref()
@@ -827,14 +799,55 @@ impl App {
             });
     }
 
+    /// Faixa inferior com todos os efeitos da zona selecionada.
+    fn effects_panel(&mut self, ui: &mut egui::Ui, accent: Color32) {
+        let Some(zone) = self.zone().cloned() else {
+            return;
+        };
+        let mut effects: Vec<u8> = zone.effects.clone();
+        if effects.is_empty() {
+            effects = EFFECT_NAMES.iter().map(|(id, _)| *id).collect();
+        }
+
+        section_title(ui, "Efeitos da zona");
+        ui.add_space(6.0);
+
+        let columns = 9.0; // 18 efeitos = duas fileiras, cabe sem rolagem
+        let spacing = ui.spacing().item_spacing.x;
+        // -3 de folga: sem isso o nono botao nao cabe e a fileira quebra em tres
+        let cell_w =
+            (((ui.available_width() - spacing * (columns - 1.0)) / columns) - 3.0).max(88.0);
+
+        let grid_width = ui.available_width() - 12.0;
+        egui::ScrollArea::vertical()
+            .id_salt("effects-grid")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_width(grid_width);
+                ui.horizontal_wrapped(|ui| {
+                    for id in effects {
+                        let selected = self.draft.effect == id;
+                        let text = RichText::new(format!("{:02} {}", id, effect_name(id)))
+                            .size(10.5)
+                            .color(if selected { Color32::BLACK } else { TEXT });
+                        let button = egui::Button::new(text)
+                            .fill(if selected { accent } else { PANEL_SOFT })
+                            .stroke(Stroke::new(1.0, if selected { accent } else { LINE }))
+                            .corner_radius(CornerRadius::same(7))
+                            .min_size(Vec2::new(cell_w, 24.0))
+                            .truncate();
+                        if ui.add(button).on_hover_text(effect_name(id)).clicked() {
+                            self.draft.effect = id;
+                            self.touch();
+                        }
+                    }
+                });
+            });
+    }
+
     fn schedule_panel(&mut self, ui: &mut egui::Ui, accent: Color32) {
         section_title(ui, "Modo automático");
-        ui.label(
-            RichText::new("troca o perfil por horário — ex.: Trabalho 08:00–18:00, Gamer no resto")
-                .size(10.5)
-                .color(MUTED),
-        );
-        ui.add_space(6.0);
+        ui.add_space(4.0);
 
         let rules = self.snapshot.schedule.clone();
         let profiles = self.snapshot.profiles.clone();
@@ -843,7 +856,7 @@ impl App {
 
         egui::ScrollArea::vertical()
             .id_salt("rules")
-            .max_height(96.0)
+            .max_height(64.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 for (index, rule) in rules.iter().enumerate() {
@@ -903,7 +916,6 @@ impl App {
                 }
             });
 
-        ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_rule_name)
