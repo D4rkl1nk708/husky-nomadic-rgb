@@ -6,10 +6,16 @@ Controla a iluminação do teclado **Husky Nomadic** (Dareu TK51G / EK75 · `260
 
 ## Como abrir
 
-1. Conecte o teclado **no cabo USB** — sem cabo ele não aceita configuração.
-2. Dê dois cliques em **`nomadic-rgb.exe`**.
-3. Se o Windows mostrar "O Windows protegeu o seu PC": **Mais informações → Executar assim mesmo**
+Requisitos: Windows 10 ou 11, 64 bits. Não precisa instalar nada (nem Visual C++ Redistributable).
+
+1. Baixe o **`nomadic-rgb.exe`** na página de [Releases](../../releases/latest).
+2. Conecte o teclado **no cabo USB** — sem cabo ele não aceita configuração.
+3. Dê dois cliques em **`nomadic-rgb.exe`**.
+4. Se o Windows mostrar "O Windows protegeu o seu PC": **Mais informações → Executar assim mesmo**
    (o exe não tem assinatura digital, só isso).
+
+O app tenta primeiro DirectX 12 e, se não der, OpenGL. Se nenhum dos dois abrir, uma janela de erro
+mostra o motivo e grava os detalhes em `%APPDATA%\nomadic-rgb\error.log`.
 
 Não instala nada, não fica em segundo plano. A cor fica **gravada no teclado**: pode fechar o app que
 ela continua.

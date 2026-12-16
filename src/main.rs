@@ -26,6 +26,9 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("falha ao abrir a janela: {error}");
+                show_error_dialog(&format!(
+                    "Não foi possível abrir a janela do Nomadic RGB.\n\n{error}\n\nDetalhes salvos em %APPDATA%\\nomadic-rgb\\error.log"
+                ));
                 ExitCode::FAILURE
             }
         };
@@ -46,6 +49,46 @@ fn main() -> ExitCode {
     }
 }
 
+/// A GUI-subsystem binary has no console, so Explorer swallows `eprintln!`.
+/// On failure show a native dialog and save the details to a log file.
+fn show_error_dialog(message: &str) {
+    let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    let caption: Vec<u16> = "Nomadic RGB"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *mut core::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            box_type: u32,
+        ) -> i32;
+    }
+
+    const MB_OK: u32 = 0x0;
+    const MB_ICONERROR: u32 = 0x10;
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+fn log_gui_error(message: &str) {
+    let base = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let dir = base.join("nomadic-rgb");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("error.log"), message);
+}
+
 /// A GUI-subsystem binary started from a terminal has no console of its own;
 /// borrow the parent's so the CLI can print.
 fn attach_console() {
@@ -59,13 +102,34 @@ fn attach_console() {
     }
 }
 
-fn run_gui() -> eframe::Result<()> {
+fn run_gui() -> Result<(), String> {
+    // DirectX 12 (wgpu) works on any Windows 10+ machine, even with the basic
+    // software adapter. OpenGL (glow) stays as fallback for machines whose
+    // driver has OpenGL but no working DX12 adapter.
+    let attempts = [
+        (eframe::Renderer::Wgpu, "DirectX 12 (wgpu)"),
+        (eframe::Renderer::Glow, "OpenGL (glow)"),
+    ];
+    let mut failures = Vec::new();
+    for (renderer, label) in attempts {
+        match run_gui_with(renderer) {
+            Ok(()) => return Ok(()),
+            Err(error) => failures.push(format!("{label}: {error}")),
+        }
+    }
+    let details = failures.join("\n");
+    log_gui_error(&details);
+    Err(details)
+}
+
+fn run_gui_with(renderer: eframe::Renderer) -> eframe::Result<()> {
     let icon = eframe::egui::IconData {
         rgba: include_bytes!("../icon-window.rgba").to_vec(),
         width: 64,
         height: 64,
     };
     let options = eframe::NativeOptions {
+        renderer,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1240.0, 950.0])
             .with_min_inner_size([1040.0, 760.0])

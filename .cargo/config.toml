@@ -1,0 +1,4 @@
+# O executável precisa rodar em PCs limpos, sem o Visual C++ Redistributable.
+# No MSVC isso significa linkar a biblioteca de runtime (CRT) dentro do .exe.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
